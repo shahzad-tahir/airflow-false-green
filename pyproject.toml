@@ -1,0 +1,53 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "airflow-false-green"
+version = "0.1.0"
+description = "Find Airflow tasks that can fail while the DAG run still ends green."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Shahzad Tahir" }]
+keywords = ["airflow", "dag", "linter", "data-engineering", "ci", "trigger-rules"]
+classifiers = [
+    "Framework :: Apache Airflow",
+    "Intended Audience :: Developers",
+    "Topic :: Software Development :: Quality Assurance",
+]
+# Airflow itself is not listed, because it has to be the version you already run.
+dependencies = []
+
+[project.scripts]
+false-green = "false_green.cli:main"
+
+[project.urls]
+Source = "https://github.com/shahzad-tahir/airflow-false-green"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/false_green"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+files = ["src"]
+strict = true
+
+[[tool.mypy.overrides]]
+module = "airflow.*"
+ignore_missing_imports = true
+follow_imports = "skip"
