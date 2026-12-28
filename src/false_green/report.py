@@ -49,7 +49,7 @@ def fix(report: Report) -> str | None:
     )
 
 
-def as_text(reports: list[Report]) -> Iterator[str]:
+def as_text(reports: list[Report], known: int = 0) -> Iterator[str]:
     for report in reports:
         if report.hidden:
             yield f"{report.dag}  {_path(report.file)}"
@@ -67,11 +67,15 @@ def as_text(reports: list[Report]) -> Iterator[str]:
 
     tasks = sum(len(report.hidden) for report in reports)
     dags = sum(bool(report.hidden) for report in reports)
-    checked = f"Checked {_count(len(reports), 'DAG')}."
+    checked = f"Checked {count(len(reports), 'DAG')}."
+    new = "new " if known else ""
     if tasks:
-        yield f"{checked} {_count(tasks, 'task')} in {_count(dags, 'DAG')} can fail in a green run."
+        found = f"{count(tasks, f'{new}task')} in {count(dags, 'DAG')}"
+        yield f"{checked} {found} can fail in a green run."
     else:
-        yield f"{checked} No task can fail in a green run."
+        yield f"{checked} No {new}task can fail in a green run."
+    if known:
+        yield f"{count(known, 'known task')} in the baseline still can."
 
 
 def as_json(reports: list[Report]) -> str:
@@ -99,7 +103,7 @@ def _path(file: str | None) -> str:
     return file if relative.startswith("..") else relative
 
 
-def _count(number: int, noun: str) -> str:
+def count(number: int, noun: str) -> str:
     return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
 
 

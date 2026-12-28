@@ -60,6 +60,17 @@ Some failures are meant to be hidden, for example when a fallback task takes ove
 false-green dags/ --ignore "nightly_export.refresh_cache" --ignore "sandbox_*"
 ```
 
+### Start with a project that already has findings
+
+Save what is there today, commit the file, and let CI fail only on new ones:
+
+```bash
+false-green dags/ --write-baseline false-green.json
+false-green dags/ --baseline false-green.json
+```
+
+The file lists task ids per DAG, so moving a DAG file does not bring its findings back. When you fix one, the check tells you that it can leave the baseline. Write the file with the same paths and options as the check, because it is replaced each time. Nothing is saved when a DAG file does not import.
+
 ## It is more than a search for `all_done`
 
 The tool plays every DAG run on paper. It lets one task fail, applies the trigger rules, and looks at how the run ends. It repeats this for every task, every branch, and with the failure coming first or last. That finds cases that are hard to see in the code:

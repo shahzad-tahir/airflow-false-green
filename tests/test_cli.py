@@ -62,3 +62,59 @@ def test_what_cannot_be_checked(capsys, tmp_path):
     (tmp_path / "broken.py").write_text("from airflow import DAG\nraise ValueError('broken here')")
     assert main([str(tmp_path)]) == 2
     assert "broken here" in capsys.readouterr().err
+
+
+def test_baseline_reports_only_what_is_new(capsys, tmp_path):
+    file = tmp_path / "baseline.json"
+    assert main([DAGS, "--write-baseline", str(file)]) == 0
+    saved = json.loads(file.read_text())
+    assert saved["cleanup_last"] == ["extract", "load"]
+    assert "healthy" not in saved
+    capsys.readouterr()
+
+    assert main([DAGS, "--baseline", str(file)]) == 0
+    captured = capsys.readouterr()
+    assert "No new task can fail in a green run." in captured.out
+    assert "in the baseline still can." in captured.out
+    assert "No longer a problem" not in captured.err
+
+    saved["cleanup_last"] = ["extract"]
+    file.write_text(json.dumps(saved))
+    assert main([DAGS, "--baseline", str(file), "--format", "json"]) == 1
+    reports = json.loads(capsys.readouterr().out)
+    found = [(item["dag"], task["task"]) for item in reports for task in item["hidden"]]
+    assert found == [("cleanup_last", "load")]
+
+
+def test_baseline_names_what_was_fixed(capsys, tmp_path):
+    (tmp_path / "fine.py").write_text(HEALTHY)
+    file = tmp_path / "baseline.json"
+    # "elsewhere" is not among the checked files, so nothing is known about it.
+    file.write_text('{"fine": ["a", "removed"], "elsewhere": ["b"]}')
+    assert main([str(tmp_path / "fine.py"), "--baseline", str(file)]) == 0
+    err = capsys.readouterr().err
+    assert "fine.a, fine.removed" in err
+    assert "elsewhere" not in err
+
+    main([str(tmp_path / "fine.py"), "--baseline", str(file), "--ignore", "fine.*"])
+    assert "fine.a" not in capsys.readouterr().err
+
+
+def test_baseline_is_not_written_from_an_incomplete_check(tmp_path):
+    dags = tmp_path / "dags"
+    dags.mkdir()
+    (dags / "fine.py").write_text(HEALTHY)
+    (dags / "broken.py").write_text("from airflow import DAG\nraise ValueError('broken here')")
+    file = tmp_path / "baseline.json"
+    file.write_text("{}")
+    assert main([str(dags), "--write-baseline", str(file)]) == 2
+    assert file.read_text() == "{}"
+
+
+@pytest.mark.parametrize("content", [None, "not json", "[]", '{"dag": "task"}', '{"dag": [1]}'])
+def test_unusable_baseline(capsys, tmp_path, content):
+    file = tmp_path / "baseline.json"
+    if content is not None:
+        file.write_text(content)
+    assert main([DAGS, "--baseline", str(file)]) == 2
+    assert "Could not read the baseline" in capsys.readouterr().err

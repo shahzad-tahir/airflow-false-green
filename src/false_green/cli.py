@@ -8,7 +8,7 @@ from dataclasses import replace
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from . import report
+from . import baseline, report
 from .analyze import analyze
 from .graph import Graph
 
@@ -35,12 +35,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="DAG.TASK",
         help="a task that always fails when it runs, if that is not visible in its code",
     )
+    known_findings = parser.add_mutually_exclusive_group()
+    known_findings.add_argument(
+        "--baseline",
+        type=Path,
+        metavar="FILE",
+        help="report only what is not in this file",
+    )
+    known_findings.add_argument(
+        "--write-baseline",
+        type=Path,
+        metavar="FILE",
+        help="save everything found now to this file, for --baseline",
+    )
     parser.add_argument("--format", choices=["text", "json", "github"], default="text")
     options = parser.parse_args(argv)
 
     missing = [path for path in options.path if not Path(path).exists()]
     if missing:
         return _problem(f"No such file or folder: {', '.join(missing)}")
+
+    accepted: baseline.Baseline = {}
+    if options.baseline:
+        try:
+            accepted = baseline.read(options.baseline)
+        except (OSError, ValueError) as error:
+            return _problem(f"Could not read the baseline {options.baseline}: {error}")
 
     graphs: list[Graph] = []
     errors: dict[str, str] = {}
@@ -59,17 +79,41 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _problem("Airflow is not installed here. Install this in the same environment.")
 
     reports = []
+    known = 0
+    outdated: list[str] = []
     for graph in graphs:
         graph = _mark_watchers(graph, options.watcher)
         ignored = {task for task in graph.tasks if _matches(graph, task, options.ignore)}
-        reports.append(analyze(graph, ignored))
+        result = analyze(graph, ignored)
+        in_baseline = accepted.get(graph.id, frozenset())
+        if in_baseline:
+            hidden = {item.task for item in result.hidden}
+            known += len(hidden & in_baseline)
+            outdated += [f"{graph.id}.{task}" for task in sorted(in_baseline - hidden - ignored)]
+            # Again without the known ones, so that the advice is about the new ones only.
+            result = analyze(graph, ignored | in_baseline)
+        reports.append(result)
 
-    if options.format == "json":
+    if options.write_baseline:
+        # A DAG that did not load would be missing from the file and fail the next check.
+        if not errors and graphs:
+            try:
+                count = baseline.write(options.write_baseline, reports)
+            except OSError as error:
+                return _problem(f"Could not write the baseline: {error}")
+            print(f"Saved {report.count(count, 'task')} to {options.write_baseline}.")
+            return OK
+    elif options.format == "json":
         print(report.as_json(reports))
     else:
-        lines = report.as_text if options.format == "text" else report.as_github
-        for line in lines(reports):
+        text = options.format == "text"
+        for line in report.as_text(reports, known) if text else report.as_github(reports):
             print(line)
+    if outdated:
+        print(
+            f"No longer a problem, so they can leave the baseline: {', '.join(outdated)}",
+            file=sys.stderr,
+        )
 
     for file, message in errors.items():
         _problem(f"Airflow could not import {file}:\n{message}")
