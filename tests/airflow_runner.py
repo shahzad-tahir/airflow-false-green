@@ -15,7 +15,7 @@ import airflow
 
 from false_green.graph import Graph, Skips
 from false_green.loader import to_graph
-from false_green.simulate import Failure
+from false_green.simulate import Choice, Failure
 
 AIRFLOW_3 = int(airflow.__version__.split(".")[0]) >= 3
 
@@ -62,7 +62,7 @@ def build(graph: Graph) -> DAG:
 
 
 def play(
-    dag: DAG, graph: Graph, choices: Mapping[str, str | None], failure: Failure | None
+    dag: DAG, graph: Graph, choices: Mapping[str, Choice], failure: Failure | None
 ) -> tuple[dict[str, str], str]:
     """Returns the state of every task, and of the run."""
     from airflow.utils.session import create_session
@@ -109,13 +109,15 @@ def play(
         return result, state
 
 
-def _skipped(graph: Graph, name: str, choices: Mapping[str, str | None]) -> set[str]:
+def _skipped(graph: Graph, name: str, choices: Mapping[str, Choice]) -> set[str]:
     # test_real_operators.py checks this part with the real branching operators.
     if name not in choices:
         return set()
     direct = set(graph.downstream[name])
     if graph.tasks[name].skips is Skips.BRANCH:
-        return direct - {choices[name]} - graph.descendants(choices[name])
+        choice = choices[name]
+        followed = {choice} if isinstance(choice, str) else set(choice)
+        return direct - followed - {n for task in followed for n in graph.descendants(task)}
     names = graph.descendants(name) if graph.tasks[name].skips is Skips.ALL else direct
     return {n for n in names if not graph.tasks[n].is_teardown}
 

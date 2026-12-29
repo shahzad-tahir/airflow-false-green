@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "airflow-false-green"
-version = "0.2.0"
+version = "0.3.0"
 description = "Find Airflow tasks that can fail while the DAG run still ends green."
 readme = "README.md"
 license = "MIT"

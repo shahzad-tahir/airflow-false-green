@@ -78,6 +78,44 @@ with dag("branch_join_all_success"):
     choice >> [step("full"), step("delta")] >> step("done")
 
 
+def branch_to(name, *result):
+    """A branch to load_eu and load_us, in a DAG where one of them is enough."""
+    with dag(name):
+
+        @task.branch
+        def choose():
+            branches = [*result]
+            return branches
+
+        choose() >> [step("load_eu"), step("load_us")] >> step("report", trigger_rule="one_success")
+
+
+branch_to("branch_to_several", "load_eu", "load_us")
+
+with dag("branch_to_known"):
+
+    @task.branch
+    def choose_region(**context):
+        if (context["dag_run"].conf or {}).get("nothing"):
+            return None
+        return ["load_eu", "load_us"]
+
+    (
+        choose_region()
+        >> [step("load_eu"), step("load_us"), step("load_asia")]
+        >> step("report", trigger_rule="one_success")
+    )
+
+with dag("branch_to_nothing"):
+
+    @task.branch
+    def choose_nothing():
+        return []
+
+    # Following nothing skips "publish", whatever happens to "audit".
+    [step("audit"), choose_nothing()] >> step("publish")
+
+
 def short_circuit(name, watch):
     with dag(name):
 

@@ -4,18 +4,21 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, replace
-from itertools import islice, product
+from itertools import combinations, islice, product
 from math import prod
 
 from .graph import Graph, Skips, Task
-from .simulate import BAD, Failure, Run, simulate
+from .simulate import BAD, Choice, Failure, Run, simulate
 
 #: Rules that pass a failure on in every case, as long as nothing is skipped.
 PASS_ON = frozenset({"all_success", "none_failed", "none_failed_min_one_success"})
 
 MAX_SCENARIOS = 256
 
-Choices = Mapping[str, "str | None"]
+#: With more tasks after a branch than this, only some of the combinations are tried.
+MAX_FOLLOWED = 8
+
+Choices = Mapping[str, Choice]
 
 
 @dataclass(frozen=True)
@@ -32,7 +35,7 @@ class Hidden:
     task: str
     maskers: tuple[Masker, ...]
     #: What the branching and short-circuit tasks have to do for it to happen.
-    choices: tuple[tuple[str, str | None], ...] = ()
+    choices: tuple[tuple[str, Choice], ...] = ()
     #: It only happens when this task finishes after the tasks beside it.
     only_when_last: bool = False
     #: It only happens when some mapped instances fail and others succeed.
@@ -103,7 +106,7 @@ def _first_green(graph: Graph, task: Task, scenarios: list[Choices]) -> Hidden |
     return None
 
 
-def _needed(graph: Graph, choices: Choices, failure: Failure) -> Iterator[tuple[str, str | None]]:
+def _needed(graph: Graph, choices: Choices, failure: Failure) -> Iterator[tuple[str, Choice]]:
     """Leave out the choices that make no difference to the result."""
     options = _options(graph)
     for name, choice in choices.items():
@@ -125,30 +128,49 @@ def _maskers(graph: Graph, run: Run) -> Iterator[Masker]:
 _PASS = "\0pass"
 
 
-def _options(graph: Graph) -> dict[str, list[str | None]]:
-    options: dict[str, list[str | None]] = {}
+def _options(graph: Graph) -> dict[str, list[Choice]]:
+    options: dict[str, list[Choice]] = {}
     for task in graph.tasks.values():
         children = graph.downstream[task.id]
         if task.skips is Skips.BRANCH and children:
-            options[task.id] = list(children)
+            options[task.id] = _branches(task, children)
         elif task.skips in (Skips.DIRECT, Skips.ALL) and children:
             options[task.id] = [_PASS, None]
     return options
 
 
-def _with(choices: Choices, name: str, choice: str | None) -> Choices:
+def _branches(task: Task, children: tuple[str, ...]) -> list[Choice]:
+    if task.follows is not None:
+        followed = [tuple(sorted(names)) for names in task.follows]
+    elif task.several:
+        # From one task to all of them, so that the report shows the simplest case.
+        sizes = list(range(1, len(children) + 1))
+        if len(children) > MAX_FOLLOWED:
+            sizes = [1, 2, len(children)]
+        followed = [names for size in sizes for names in combinations(children, size)]
+    else:
+        return list(children)
+    return [names[0] if len(names) == 1 else names for names in followed]
+
+
+def _with(choices: Choices, name: str, choice: Choice) -> Choices:
     rest = {key: value for key, value in choices.items() if key != name}
     return rest if choice == _PASS else {**rest, name: choice}
 
 
 def _count(graph: Graph) -> int:
-    return prod(len(options) for options in _options(graph).values())
+    return prod(
+        2 ** len(graph.downstream[name]) - 1
+        if graph.tasks[name].several and graph.tasks[name].follows is None
+        else len(options)
+        for name, options in _options(graph).items()
+    )
 
 
 def _scenarios(graph: Graph) -> Iterator[Choices]:
     options = _options(graph)
 
-    def build(picks: tuple[str | None, ...]) -> Choices:
+    def build(picks: tuple[Choice, ...]) -> Choices:
         return {name: pick for name, pick in zip(options, picks, strict=True) if pick != _PASS}
 
     if _count(graph) <= MAX_SCENARIOS:

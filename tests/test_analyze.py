@@ -4,6 +4,7 @@ import pytest
 
 from false_green.analyze import Fix, Masker, analyze
 from false_green.graph import Graph, Skips, Task
+from false_green.report import reasons
 
 
 def task(name, *upstream, rule="all_success", **options):
@@ -113,6 +114,40 @@ def test_one_watcher_is_not_enough_after_a_short_circuit():
     )
     assert [item.task for item in report.hidden] == ["a", "b", "c"]
     assert report.fix == Fix("watchers", ("a", "b", "c"))
+
+
+def test_a_branch_that_follows_several_tasks():
+    def tasks(**branch):
+        return [
+            task("choose", skips=Skips.BRANCH, **branch),
+            task("a", "choose"),
+            task("b", "choose"),
+            task("join", "a", "b", rule="one_success"),
+        ]
+
+    assert not hidden(*tasks())
+    assert not hidden(*tasks(follows=(frozenset("a"), frozenset("b"))))
+
+    graph = Graph.of("dag", tasks(several=True))
+    report = analyze(graph)
+    assert [item.task for item in report.hidden] == ["a", "b"]
+    assert "happens when choose follows a and b" in reasons(report.hidden[0])
+
+
+def test_a_branch_to_very_many_tasks_is_sampled():
+    names = [f"t{index}" for index in range(30)]
+    report = analyze(
+        Graph.of(
+            "dag",
+            [
+                task("choose", skips=Skips.BRANCH, several=True),
+                *(task(name, "choose") for name in names),
+                task("join", *names, rule="one_success"),
+            ],
+        )
+    )
+    assert not report.complete
+    assert [item.task for item in report.hidden] == names
 
 
 def test_too_many_branches_are_sampled():

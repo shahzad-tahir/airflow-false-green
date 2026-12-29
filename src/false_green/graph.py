@@ -11,7 +11,7 @@ class Skips(Enum):
     """How a task can skip the tasks after it."""
 
     NOTHING = "nothing"
-    BRANCH = "branch"  # follows one direct downstream task, skips the others
+    BRANCH = "branch"  # follows some direct downstream tasks, skips the others
     DIRECT = "direct"  # may skip its direct downstream tasks
     ALL = "all"  # may skip everything downstream, whatever the trigger rules say
 
@@ -22,6 +22,10 @@ class Task:
     upstream: frozenset[str] = frozenset()
     rule: str = "all_success"
     skips: Skips = Skips.NOTHING
+    #: For a branch: the sets of tasks it can follow, if they are known.
+    follows: tuple[frozenset[str], ...] | None = None
+    #: For a branch without ``follows``: whether it can follow several tasks at once.
+    several: bool = False
     mapped: bool = False
     #: Airflow marks empty operators as done without running them.
     can_fail: bool = True

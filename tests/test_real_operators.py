@@ -35,6 +35,9 @@ def bag():
         ("healthy", "load_a", False),
         ("branch_join", "full", False),
         ("branch_join_all_success", "full", True),
+        ("branch_to_several", "load_eu", True),
+        ("branch_to_known", "load_eu", True),
+        ("branch_to_nothing", "audit", True),
         ("short_circuit", "audit", True),
         ("short_circuit_watch_all", "audit", True),
         ("short_circuit_watch_audit", "audit", False),
@@ -62,3 +65,9 @@ def test_the_answer_matches_a_real_run(bag, name, failing, green):
 def test_only_mapped_tasks_are_read_as_mapped(bag):
     tasks = to_graph(bag.dags["mapped"]).tasks
     assert {name for name, task in tasks.items() if task.mapped} == {"push"}
+
+
+def test_a_branch_never_follows_what_it_does_not_name(bag):
+    hidden = {item.task: item for item in check(bag.dags["branch_to_known"]).hidden}
+    assert set(hidden) == {"load_eu", "load_us"}
+    assert hidden["load_eu"].choices == (("choose_region", ("load_eu", "load_us")),)

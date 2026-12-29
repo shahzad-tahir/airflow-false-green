@@ -11,6 +11,10 @@ from .rules import FAILED, RUN, SKIPPED, SUCCESS, UPSTREAM_FAILED, WAIT, Parents
 #: State of a mapped task in which some instances failed and others succeeded.
 PARTLY_FAILED = "partly_failed"
 
+#: What a task that can skip others does in a run. A branch follows a task, or several,
+#: or none with an empty tuple. For the other tasks, None means that they skip.
+Choice = str | tuple[str, ...] | None
+
 BAD = frozenset({FAILED, UPSTREAM_FAILED, PARTLY_FAILED})
 
 
@@ -29,12 +33,10 @@ class Run:
     green: bool
 
 
-def simulate(
-    graph: Graph, choices: Mapping[str, str | None], failure: Failure | None = None
-) -> Run:
+def simulate(graph: Graph, choices: Mapping[str, Choice], failure: Failure | None = None) -> Run:
     """Run the DAG to its end.
 
-    ``choices`` says what each task that can skip others does: the branch it
+    ``choices`` says what each task that can skip others does: the tasks it
     follows, or None to skip. A task that is not in it skips nothing.
     """
     states: dict[str, str] = {}
@@ -112,13 +114,15 @@ def _parents(graph: Graph, task: Task, states: Mapping[str, str]) -> Parents:
     return counts
 
 
-def _skipped_by(graph: Graph, task: Task, choices: Mapping[str, str | None]) -> set[str]:
+def _skipped_by(graph: Graph, task: Task, choices: Mapping[str, Choice]) -> set[str]:
     if task.id not in choices:
         return set()
     direct = set(graph.downstream[task.id])
     if task.skips is Skips.BRANCH:
-        follow = choices[task.id]
-        assert follow is not None
-        return direct - {follow} - graph.descendants(follow)
+        choice = choices[task.id]
+        assert choice is not None
+        for follow in (choice,) if isinstance(choice, str) else choice:
+            direct -= {follow} | graph.descendants(follow)
+        return direct
     skipped = graph.descendants(task.id) if task.skips is Skips.ALL else direct
     return {name for name in skipped if not graph.tasks[name].is_teardown}

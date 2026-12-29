@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .branches import literal_returns, returns_several
 from .graph import Graph, Skips, Task
 from .rules import ALIASES, RULES
 
@@ -54,11 +55,16 @@ def _to_task(task: Any) -> Task:
     if rule not in RULES:
         raise ValueError(f"{task.dag_id}.{task.task_id} has an unknown trigger rule: {rule}")
 
+    skips = _skips(task)
+    follows, several = _follows(task) if skips is Skips.BRANCH else (None, False)
+
     return Task(
         id=task.task_id,
         upstream=frozenset(task.upstream_task_ids),
         rule=rule,
-        skips=_skips(task),
+        skips=skips,
+        follows=follows,
+        several=several,
         mapped=_is_mapped(task),
         can_fail=not getattr(task, "inherits_from_empty_operator", False),
         always_fails=_always_fails(task),
@@ -86,19 +92,38 @@ def _always_fails(task: Any) -> bool:
     if isinstance(command, str):
         return command.strip() in ("exit 1", "false")
 
-    function = getattr(task, "python_callable", None)
-    if function is None:
-        return False
-    try:
-        tree = ast.parse(textwrap.dedent(inspect.getsource(inspect.unwrap(function))))
-    except (OSError, TypeError, SyntaxError):
-        return False
-    definition = tree.body[0]
+    definition = _source(getattr(task, "python_callable", None))
     return (
         isinstance(definition, ast.FunctionDef)
         and isinstance(definition.body[-1], ast.Raise)
         and not any(isinstance(node, ast.Return) for node in ast.walk(definition))
     )
+
+
+def _follows(task: Any) -> tuple[tuple[frozenset[str], ...] | None, bool]:
+    """The sets of tasks a branch can follow if its code shows them, and whether it can
+    follow several at once."""
+    definition = _source(
+        getattr(task, "python_callable", None) or getattr(task, "choose_branch", None)
+    )
+    if definition is None:
+        return None, False
+    follows = literal_returns(definition)
+    # An id that is not directly downstream is a task group, or a task further on.
+    if follows and all(names <= task.downstream_task_ids for names in follows):
+        return follows, False
+    return None, returns_several(definition)
+
+
+def _source(function: Any) -> ast.stmt | None:
+    """The definition of a function, if Python can find it."""
+    if function is None:
+        return None
+    try:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(inspect.unwrap(function))))
+    except (OSError, TypeError, SyntaxError):
+        return None
+    return tree.body[0]
 
 
 def _skips(task: Any) -> Skips:

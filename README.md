@@ -77,6 +77,7 @@ The tool plays every DAG run on paper. It lets one task fail, applies the trigge
 
 - **An alert task hides the failure it reports.** With `tasks >> send_alert` and `trigger_rule="one_failed"`, the alert is the last task. It succeeds, so the run does too.
 - **A short circuit skips the evidence.** With `[audit, has_new_rows] >> publish`, `has_new_rows` can skip `publish` before `audit` fails. A skipped last task counts as success.
+- **A branch follows several tasks.** When `choose` returns `["load_eu", "load_us"]` and the join after them uses `one_success`, one load can fail while the other lets the run succeed.
 - **The watcher is skipped too.** The Airflow docs suggest a [watcher task](https://airflow.apache.org/docs/apache-airflow/stable/best-practices.html) after all other tasks. A `ShortCircuitOperator` skips everything after it by default, and that includes the watcher.
 - **One of many mapped tasks fails.** After `push.expand(...)`, a task with `one_success` runs as soon as one instance succeeds.
 
@@ -116,7 +117,7 @@ FALSE_GREEN_RUNS=2000 FALSE_GREEN_SEED=42 pytest tests/test_against_airflow.py
 ## Limits
 
 - It looks at one failing task at a time.
-- A branch is assumed to follow one task. A branch function that returns several is not covered.
+- It reads what a branch can follow from the `return` statements of its function. Task ids written out there are taken as they are. When the function returns a list that it builds, every combination is tried. Otherwise the branch is assumed to follow one task.
 - It cannot see a task that skips itself with `AirflowSkipException`, or one that catches its own errors.
 - Inside mapped task groups, it treats the group as if it ran once.
 - When a DAG has more than 256 combinations of branches, it checks a sample and says so.

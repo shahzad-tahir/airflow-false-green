@@ -19,7 +19,7 @@ def reasons(hidden: Hidden) -> list[str]:
         for masker in hidden.maskers
     ]
     conditions = [
-        f"{task} skips the tasks after it" if choice is None else f"{task} follows {choice}"
+        f"{task} skips the tasks after it" if choice is None else f"{task} follows {_names(choice)}"
         for task, choice in hidden.choices
     ]
     if hidden.only_when_partly:
@@ -91,6 +91,12 @@ def as_github(reports: list[Report]) -> Iterator[str]:
             advice = fix(report)
             lines = [*reasons(hidden), *([f"Fix: {advice}"] if advice else [])]
             yield f"::error file={file},title={title}::{_escape(chr(10).join(lines))}"
+
+
+def _names(choice: str | tuple[str, ...]) -> str:
+    if isinstance(choice, str):
+        return choice
+    return " and ".join(choice) or "no task"
 
 
 def _path(file: str | None) -> str:

@@ -46,7 +46,8 @@ def random_graph(rng: random.Random, rules: list[str]) -> Graph:
         parents = [other for other in names[:index] if rng.random() < 0.45]
         rule = rng.choice(rules) if rng.random() < 0.5 else "all_success"
         skips = rng.choice(list(Skips)) if rng.random() < 0.3 else Skips.NOTHING
-        tasks[name] = Task(name, frozenset(parents), rule, skips)
+        several = rng.random() < 0.5
+        tasks[name] = Task(name, frozenset(parents), rule, skips, several=several)
 
     if rng.random() < 0.4 and len(names) > 2:
         setup, teardown = names[0], names[-1]
@@ -78,7 +79,10 @@ def test_random_dags_end_the_same_way():
         loaded = runner.to_graph(dag)
         graph = Graph.of(
             "random",
-            [replace(loaded.tasks[task.id], skips=task.skips) for task in graph.tasks.values()],
+            [
+                replace(loaded.tasks[task.id], skips=task.skips, several=task.several)
+                for task in graph.tasks.values()
+            ],
         )
 
         choices = rng.choice(list(_scenarios(graph)))
