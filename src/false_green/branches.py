@@ -21,6 +21,8 @@ def literal_returns(function: ast.AST) -> tuple[Followed, ...] | None:
             return None
         if followed not in results:
             results.append(followed)
+    if _reaches_the_end(function) and frozenset() not in results:
+        results.append(frozenset())
     return tuple(results) or None
 
 
@@ -34,6 +36,40 @@ def returns_several(function: ast.AST) -> bool:
         if isinstance(target, ast.Name)
     }
     return any(_is_several(value, lists) for value in _returned(function))
+
+
+def _reaches_the_end(function: ast.AST) -> bool:
+    """Whether the function can end without a return statement, and so return None."""
+    return isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) and not _leaves(
+        function.body
+    )
+
+
+def _leaves(body: list[ast.stmt]) -> bool:
+    """Whether this block always ends in a return or raise."""
+    return any(_always_leaves(statement) for statement in body)
+
+
+def _always_leaves(statement: ast.stmt) -> bool:
+    match statement:
+        case ast.Return() | ast.Raise():
+            return True
+        case ast.If():
+            return _leaves(statement.body) and _leaves(statement.orelse)
+        case ast.With() | ast.AsyncWith():
+            return _leaves(statement.body)
+        case ast.Try():
+            handlers = all(_leaves(handler.body) for handler in statement.handlers)
+            tried = _leaves(statement.body) or _leaves(statement.orelse)
+            return _leaves(statement.finalbody) or (tried and handlers)
+        case ast.While(test=ast.Constant(value=True)):
+            return not any(isinstance(node, ast.Break) for node in _own_nodes(statement))
+        case ast.Match():
+            last = statement.cases[-1]
+            catches_all = isinstance(last.pattern, ast.MatchAs) and last.pattern.pattern is None
+            everything = catches_all and last.guard is None
+            return everything and all(_leaves(case.body) for case in statement.cases)
+    return False
 
 
 def _is_several(value: ast.expr | None, lists: set[str]) -> bool:

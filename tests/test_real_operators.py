@@ -8,6 +8,7 @@ import pytest
 
 pytest.importorskip("airflow")
 
+import airflow
 import airflow_runner as runner
 
 from false_green import check
@@ -38,6 +39,8 @@ def bag():
         ("branch_to_several", "load_eu", True),
         ("branch_to_known", "load_eu", True),
         ("branch_to_nothing", "audit", True),
+        ("branch_without_return", "audit", True),
+        ("branch_to_group", "regions.load_eu", True),
         ("short_circuit", "audit", True),
         ("short_circuit_watch_all", "audit", True),
         ("short_circuit_watch_audit", "audit", False),
@@ -51,6 +54,9 @@ def test_the_answer_matches_a_real_run(bag, name, failing, green):
 
     if not hasattr(dag, "test"):
         pytest.skip("Airflow 3.0.0 cannot test DAGs that use airflow.sdk")
+
+    if name == "branch_to_group" and airflow.__version__.startswith("2.9."):
+        pytest.skip("Airflow 2.9 cannot branch to a task group")
 
     run = dag.test(run_conf={"fail": ["a" if name == "mapped" else failing]})
     states = {

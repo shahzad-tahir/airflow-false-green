@@ -109,10 +109,20 @@ def _follows(task: Any) -> tuple[tuple[frozenset[str], ...] | None, bool]:
     if definition is None:
         return None, False
     follows = literal_returns(definition)
-    # An id that is not directly downstream is a task group, or a task further on.
-    if follows and all(names <= task.downstream_task_ids for names in follows):
-        return follows, False
+    if follows is not None:
+        follows = tuple(dict.fromkeys(_expand_groups(task.dag, names) for names in follows))
+        if all(name in task.dag.task_dict for names in follows for name in names):
+            return follows, False
     return None, returns_several(definition)
+
+
+def _expand_groups(dag: Any, names: frozenset[str]) -> frozenset[str]:
+    """Following a task group means following all tasks it starts with (Airflow 2.10 and later)."""
+    found: set[str] = set()
+    for name in names:
+        group = dag.task_group_dict.get(name) if name not in dag.task_dict else None
+        found |= {name} if group is None else {root.task_id for root in group.get_roots()}
+    return frozenset(found)
 
 
 def _source(function: Any) -> ast.stmt | None:

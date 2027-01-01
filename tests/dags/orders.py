@@ -4,16 +4,17 @@
 from datetime import datetime
 
 try:
-    from airflow.sdk import DAG, task
+    from airflow.sdk import DAG, TaskGroup, task
 except ImportError:
     from airflow import DAG
     from airflow.decorators import task
+    from airflow.utils.task_group import TaskGroup
 
 
 def step(name, **options):
     @task(task_id=name, **options)
     def run(**context):
-        if name in (context["dag_run"].conf or {}).get("fail", []):
+        if context["ti"].task_id in (context["dag_run"].conf or {}).get("fail", []):
             raise RuntimeError(f"{name} fails")
 
     return run()
@@ -114,6 +115,27 @@ with dag("branch_to_nothing"):
 
     # Following nothing skips "publish", whatever happens to "audit".
     [step("audit"), choose_nothing()] >> step("publish")
+
+
+with dag("branch_without_return"):
+
+    @task.branch
+    def choose_on_monday(**context):
+        if (context["dag_run"].conf or {}).get("monday"):
+            return "publish"
+
+    [step("audit"), choose_on_monday()] >> step("publish")
+
+with dag("branch_to_group"):
+
+    @task.branch
+    def choose_group(**context):
+        return "summary" if (context["dag_run"].conf or {}).get("summary") else "regions"
+
+    with TaskGroup("regions") as regions:
+        loads = [step("load_eu"), step("load_us")]
+    loads >> step("report", trigger_rule="one_success")
+    choose_group() >> [regions, step("summary")]
 
 
 def short_circuit(name, watch):
